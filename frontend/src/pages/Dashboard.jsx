@@ -13,8 +13,12 @@ export default function Dashboard({ user, setUser }) {
   const location = useLocation();
   if (!user) return <Navigate to="/" replace />;
 
-  // === Moras desde backend ===
+  // === Estados ===
   const [moras, setMoras] = useState("—");
+  const [uf, setUf] = useState("—");
+  const [usd, setUsd] = useState("—");
+
+  // === Moras desde backend ===
   useEffect(() => {
     fetch("/api/dashboard", { credentials: "include" })
       .then((r) => (r.ok ? r.json() : null))
@@ -22,6 +26,25 @@ export default function Dashboard({ user, setUser }) {
         if (d && typeof d.moras !== "undefined") setMoras(d.moras);
       })
       .catch(() => setMoras("—"));
+  }, []);
+
+  // === Indicadores UF / USD ===
+  useEffect(() => {
+    fetch("/api/indicadores", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        const formato = new Intl.NumberFormat("es-CL", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+        setUf(formato.format(d.uf));
+        setUsd(formato.format(d.usd));
+      })
+      .catch(() => {
+        setUf("—");
+        setUsd("—");
+      });
   }, []);
 
   const logout = async () => {
@@ -93,10 +116,10 @@ export default function Dashboard({ user, setUser }) {
             </div>
           </div>
 
-          {/* Indicadores UF/USD */}
+          {/* Indicadores UF/USD reales */}
           <div className="flex flex-wrap items-center gap-8">
-            <Indicator label="UF" value="39.612,97" />
-            <Indicator label="USD" value="$943,69" />
+            <Indicator label="UF" value={uf} />
+            <Indicator label="USD" value={`$${usd}`} />
           </div>
         </header>
 
@@ -109,7 +132,7 @@ export default function Dashboard({ user, setUser }) {
             <Card title="Moras" value={moras} />
           </div>
 
-          {/* Rutas hijas, ej: /dashboard/comisiones */}
+          {/* Rutas hijas */}
           <Outlet />
         </section>
       </main>
@@ -126,16 +149,13 @@ function Card({ title, value }) {
   );
 }
 
-function Indicator({ label, value, date }) {
+function Indicator({ label, value }) {
   return (
-    <div className="flex flex-col items-start">
-      <div className="flex items-baseline gap-2">
-        <span className="text-[11px] text-gray-500">{label}:</span>
-        <span className="text-base font-semibold text-gray-800 leading-tight">
-          {value}
-        </span>
-      </div>
-      <span className="text-[9px] text-gray-400 ml-1">{date}</span>
+    <div className="flex items-baseline gap-2">
+      <span className="text-[11px] text-gray-500">{label}:</span>
+      <span className="text-base font-semibold text-gray-800 leading-tight">
+        {value}
+      </span>
     </div>
   );
 }
