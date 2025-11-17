@@ -4,14 +4,12 @@ import session from "express-session";
 import fetch from "node-fetch";
 import { PrismaClient } from "../generated/prisma/index.js";
 import authRouter from "./routes/auth.js";
-import dashboardRouter from "./routes/dashboard.js"; // nuevo módulo
+import dashboardRouter from "./routes/dashboard.js";
 
 const app = express();
 const prisma = new PrismaClient();
 
-// --- Configuración base ---
-
-// CORS para frontend en 5173
+// --- CORS ---
 app.use(
   cors({
     origin: "http://localhost:5173",
@@ -23,10 +21,10 @@ app.use(
 // Parseo JSON
 app.use(express.json());
 
-// Requerido para que Edge o Chrome acepten cookie cross-site en dev
+// Requerido para permitir cookies desde el proxy de Vite
 app.set("trust proxy", 1);
 
-// Sesión
+// --- SESIÓN (compatible con Vite proxy) ---
 app.use(
   session({
     name: "connect.sid",
@@ -35,14 +33,14 @@ app.use(
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
-      secure: false,     // true solo con HTTPS
-      sameSite: "lax",   // en HTTP usar "lax", no "none"
-      maxAge: 1000 * 60 * 60, // 1h
+      secure: false,       // siempre false en dev
+      sameSite: "lax",     // funciona con el proxy de Vite
+      maxAge: 1000 * 60 * 60, // 1 hora
     },
   })
 );
 
-// --- Middleware global de autorización ---
+// --- Middleware global ---
 export function requireAuth(req, res, next) {
   if (!req.session || !req.session.userId) {
     return res.status(401).json({ error: "No autorizado" });
@@ -52,7 +50,7 @@ export function requireAuth(req, res, next) {
 
 // --- Rutas principales ---
 app.use("/api", authRouter(prisma));
-app.use("/api/dashboard", dashboardRouter(prisma)); // ruta protegida
+app.use("/api/dashboard", dashboardRouter(prisma));
 
 // --- Indicadores UF/USD con cache de 12h ---
 let cache = { uf: 0, usd: 0, fecha: null, ultimaActualizacion: 0 };
@@ -61,7 +59,6 @@ app.get("/api/indicadores", async (req, res) => {
   const ahora = Date.now();
   const doceHoras = 1000 * 60 * 60 * 12;
 
-  // usar cache si está dentro de las 12h
   if (ahora - cache.ultimaActualizacion < doceHoras && cache.uf && cache.usd) {
     return res.json({
       uf: cache.uf,
@@ -73,7 +70,6 @@ app.get("/api/indicadores", async (req, res) => {
 
   try {
     const respuesta = await fetch("https://mindicador.cl/api");
-    if (!respuesta.ok) throw new Error("Respuesta inválida del servidor");
     const data = await respuesta.json();
 
     cache = {
@@ -83,20 +79,18 @@ app.get("/api/indicadores", async (req, res) => {
       ultimaActualizacion: ahora,
     };
 
-    return res.json({
+    res.json({
       uf: cache.uf,
       usd: cache.usd,
       fecha: cache.fecha,
       fuente: "mindicador.cl",
     });
   } catch (err) {
-    console.error("Error obteniendo indicadores:", err.message);
-    // si falla la API, usamos los valores de cache o default
-    return res.json({
+    res.json({
       uf: cache.uf || 0,
       usd: cache.usd || 0,
       fecha: cache.fecha || new Date().toISOString(),
-      fuente: "Cache local (último intento fallido)",
+      fuente: "cache local (fallo API)",
     });
   }
 });
